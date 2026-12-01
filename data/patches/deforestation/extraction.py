@@ -34,7 +34,7 @@ class PatchExtractor:
         
     def __call__(self, array, get_coords=True, pad_value=None):
         """
-        array: 3D array H, W, C]
+        array: 3D array [H, W, C]
         Returns patches (N, S, S, C) and coords (with get_coords==True) (N, 4) = [ymin, xmin, ymax, xmax], relatives to the original array (can be negative with padding).
         """
         if len(array.shape) != 3:
@@ -81,7 +81,7 @@ class PatchExtractor:
             start_y, start_x = 0, 0
             
         # 2. Build an (out_h, out_w) grid of (S, S, C) patches with step `stride` and flatten into N patches
-        windows = sliding_window_view(array, (S, S), axis=(0, 1))[::stride, ::stride] # (out_h, out_w, C, S, S) (or +1 before trim)
+        windows = sliding_window_view(array, (S, S), axis=(0, 1))[::stride, ::stride] # (out_h (+1?), out_w (+1?), C, S, S); trimmed next line
         windows = windows[:out_h, :out_w].transpose(0, 1, 3, 4, 2) # (out_h, out_w, S, S, C)
         patches = windows.reshape(-1, S, S, c) # (N, S, S, C)
         

@@ -21,9 +21,9 @@ def main():
     # Extraction parameters
     patch_size = 128
     overlap_by_split = {
-        "train": 0.5,
-        "valid": 0.5,
-        "test": 0.5,
+        "train": 0.9,
+        "valid": 0.9,
+        "test": 0.9,
     }
     padding = True
     out_dir = 'data/deforest_patches'
@@ -69,4 +69,4 @@ def main():
 # %%
 
 if __name__ == "__main__":
-    main()    
+    main()

@@ -24,13 +24,13 @@ from .raster import RasterReader
 @dataclass(frozen=True)
 class MinMaxStats:
     """Minimum and maximum per channel (order: T1 bands, followed by T2 bands)."""
-    min: tuple
-    max: tuple
+    min: tuple[float, ...]
+    max: tuple[float, ...]
 
     @staticmethod
-    def path_for(data_dir, domain) -> Path:
+    def path_for(data_dir, domain, split="train") -> Path:
         """Return the stats filepath for the data extraction dir and the domain."""
-        return Path(data_dir) / domain / "train" / "stats.json"
+        return Path(data_dir) / domain / split / "stats.json"
 
     def save(self, path):
         """Save the stats as a JSON file at the given path."""
@@ -41,7 +41,7 @@ class MinMaxStats:
         """Load a MinMaxStats instance from a JSON file."""
         d = json.loads(Path(path).read_text())
         return cls(tuple(d["min"]), tuple(d["max"]))
-
+    
 # %% Class for min-max calculation from the tiles
 
 class StatsCalculator:
