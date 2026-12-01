@@ -1,9 +1,12 @@
 nao_usado/
 domain_config/
 *.pyc
+*.zip
+*.7z
 outputs/
 .vscode/
 pyrightconfig.json
 /log_*.log
 archive/
 chn10_domain_config/
+data/deforest_patches/

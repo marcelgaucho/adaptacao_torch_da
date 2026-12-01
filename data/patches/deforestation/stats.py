@@ -13,71 +13,63 @@ from dataclasses import dataclass
 from pathlib import Path
 import json
 
-# %%
+# From other libraries
+import numpy as np
+
+# From our libraries
+from .raster import RasterReader
+
+# %% Class to store Min-Max statistics 
 
 @dataclass(frozen=True)
 class MinMaxStats:
     """Minimum and maximum per channel (order: T1 bands, followed by T2 bands)."""
-
-
-@dataclass(frozen=True)
-class MinMaxStats:
-    """Mínimo e máximo por canal (ordem: bandas de T1 e depois as de T2)."""
     min: tuple
     max: tuple
 
     @staticmethod
-    def path_for(root, domain) -> Path:
-        return Path(root) / domain / "stats.json"
+    def path_for(data_dir, domain) -> Path:
+        """Return the stats filepath for the data extraction dir and the domain."""
+        return Path(data_dir) / domain / "train" / "stats.json"
 
     def save(self, path):
-        Path(path).write_text(json.dumps({"min": self.min, "max": self.max}, indent=2))
+        """Save the stats as a JSON file at the given path."""
+        Path(path).write_text(json.dumps({"min": self.min, "max": self.max}, indent=4))
 
     @classmethod
     def load(cls, path):
+        """Load a MinMaxStats instance from a JSON file."""
         d = json.loads(Path(path).read_text())
         return cls(tuple(d["min"]), tuple(d["max"]))
 
+# %% Class for min-max calculation from the tiles
 
+class StatsCalculator:
+    """Min/max per channel for the original tiles.
 
+    Args:
+        reader: Reader used to load fused tile images.
+        nodata: value ignored during min/max calculation (optional).
+    """
 
-
-
-def minmax_normalize(data, min_value=None, max_value=None):
-    """Min-max normalization to [0, 1] for concatenated patches. 
-       Use input min and max values if passed."""
-    # 1. Force math to be float32 for accuracy
-    data = data.astype(np.float32)
-    if min_value is None:
-        # Min/Max per channel across the whole dataset
-        min_value = np.min(data, axis=(0, 1, 2))
-        max_value = np.max(data, axis=(0, 1, 2))
-        
-    # 2. Perform the math
-    normalized = (data - min_value) / (max_value - min_value + np.float32(1e-7))
-    
-    # 3. Return normalized and max and min values used in normalization
-    return normalized, min_value, max_value
-
-
-
-
-def compute_channel_stats(images_path: Path, out_path: Path, domain: str, split: str) -> dict:
-    # mmap_mode="r" ajuda se images.npy for grande
-    images = np.load(images_path, mmap_mode="r")
-
-    # Média e std por canal C, agregando sobre N, H, W
-    mean = images.mean(axis=(0, 2, 3), dtype=np.float64)
-    std = images.std(axis=(0, 2, 3), dtype=np.float64)
-
-    stats = {
-        "domain": domain,
-        "split": split,
-        "num_channels": int(images.shape[1]),
-        "mean": [float(v) for v in mean],
-        "std": [float(v) for v in std],
-    }
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(stats, indent=4))
-    return stats
+    def __init__(self, reader, nodata=None):
+        self.reader = reader
+        self.nodata = nodata
+    def from_samples(self, samples) -> MinMaxStats:
+        """Compute per-channel min and max across all tile samples."""
+        lo = hi = None # Variables begin as None
+        for sample in samples: # loop through tile samples
+            img = RasterReader.read_fused_image(self.reader, sample).astype(np.float32) # Convert to float32 to enable using NaN
+            if self.nodata is not None: # Replace Nodata with NaN 
+                img = np.where(img == self.nodata, np.nan, img)
+            
+            # Calculate min/max per channel, reducing spatial dimensions (H, W) to shape (C,)
+            tile_lo, tile_hi = np.nanmin(img, axis=(0, 1)), np.nanmax(img, axis=(0, 1)) # minimum and maximum along the channels
+            
+            # Update min/max over all tiles, prioritizing non-NaN values
+            lo = tile_lo if lo is None else np.fmin(lo, tile_lo) 
+            hi = tile_hi if hi is None else np.fmax(hi, tile_hi) 
+            
+        if lo is None: # no tiles encountered
+            raise ValueError("no tile for statistics calculation")
+        return MinMaxStats(tuple(lo.tolist()), tuple(hi.tolist()))

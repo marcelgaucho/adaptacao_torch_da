@@ -31,6 +31,10 @@ class RasterReader:
         
         # GDAL (C, H, W) -> (H, W, C)
         return np.transpose(data, (1, 2, 0))
+
+    def read_fused_image(self, sample) -> np.ndarray:
+        """Read an image tile with T1 and T2 concatenated along the channel dimension (early fusion): (H, W, C_t1 + C_t2)."""
+        return np.concatenate([self.read(sample.img_t1), self.read(sample.img_t2)], axis=-1)
     
     @staticmethod
     def export_to_geotiff(array, base_geotiff, out_path):
