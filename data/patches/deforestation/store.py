@@ -23,38 +23,48 @@ import numpy as np
 # %%
 
 class PatchStore:
-    """Stores all patches of a (domain, split) into two numpy arrays:
+    """Saves patches and metadata of a (domain, split) to disk:
 
         images.npy  (N, C, S, S)   fused T1+T2 image, in CHW
-        labels.npy  (N, S, S)      target (0, 1 or ignore_index)
+        labels.npy  (N, S, S)      target (0, target_class or ignore_index)
 
-    Row i of index.csv describes patch i of the two arrays.
+    index.csv describes the patches where row i (with `idx` = i) designates patch i
+    across both images and labels arrays. `meta.json` stores extraction metadata, and
+    `tile_shapes.json` stores the input tile shapes.
     """
 
-    COLUMNS = ["tile", "idx", "ymin", "xmin", "ymax", "xmax", "pos_frac"]
+    COLUMNS = ["idx", "tile", "tile_idx", "ymin", "xmin", "ymax", "xmax", "pos_frac"]
 
-    def __init__(self, out_dir, img_dtype=np.uint16):
+    def __init__(self, out_dir, img_dtype=np.uint16, target_class=1):
         self.out = Path(out_dir)
         self.img_dtype = img_dtype
+        self.target_class = target_class
 
     def write(self, pipeline, samples, domain, split):
         images, labels, rows, shapes = [], [], [], {}
+        
         for sample in samples: # Loop through tile samples
             tp = pipeline.extract(sample) # Patch extraction from tile
             shapes[sample.name] = list(tp.tile_hw) # Respective tile shape
+            
             images.append(tp.x.transpose(0, 3, 1, 2).astype(self.img_dtype)) # NHWC -> NCHW
             labels.append(tp.y.astype(np.uint8))
+            
             for i, (ymin, xmin, ymax, xmax) in enumerate(tp.coords): # Loop through patch coordinates
-                rows.append([sample.name, i, int(ymin), int(xmin), int(ymax), int(xmax),
-                             float((tp.y[i] == 1).mean())]) # Append patch info
+                idx = len(rows)  # patch index
+            
+                rows.append([idx, sample.name, i, int(ymin), int(xmin), int(ymax), int(xmax),
+                             float((tp.y[i] == self.target_class).mean())]) # Append patch info
 
         if not rows: # empty patch list
             raise ValueError(f"{domain}/{split}: no patch extracted")
 
         d = self.out / domain / split # save directory
         d.mkdir(parents=True, exist_ok=True)
+        
         np.save(d / "images.npy", np.concatenate(images))
         np.save(d / "labels.npy", np.concatenate(labels))
+        
         with open(d / "index.csv", "w", newline="") as f: # Write info to csv
             writer = csv.writer(f)
             writer.writerow(self.COLUMNS)
@@ -72,11 +82,12 @@ class PatchStore:
             "overlap_percent": getattr(extractor, "overlap_percent", None),
             "padding": getattr(extractor, "padding", None),
             "img_dtype": np.dtype(self.img_dtype).name,
+            "target_class": self.target_class
         }
         (d / "meta.json").write_text(json.dumps(meta, indent=4)) # Write other meta extraction information to json     
 
         return n_patches # Number of patches is returned
-    
+   
 # %%
 
 if __name__ == "__main__":

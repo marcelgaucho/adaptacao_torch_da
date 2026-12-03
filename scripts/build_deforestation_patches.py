@@ -64,7 +64,7 @@ def main():
             
         # domain min/max, calculated over the original training tiles
         stats = StatsCalculator(RasterReader()).from_samples(layout.samples(domain, "train"))
-        stats.save(MinMaxStats.path_for(out_dir, domain))
+        stats.save(MinMaxStats.path_for(out_dir, domain, split="train"))
         
 # %%
 
