@@ -30,9 +30,9 @@ PIN_MEMORY = DEVICE == "cuda"
 DEBUG = True
 SEED = 42
 WORKERS = 0 if DEBUG else 4
-BATCH_SIZE = 8
+BATCH_SIZE = 16
 LR = 1e-4
-EPOCHS = 40
+EPOCHS = 5 if DEBUG else 40
 SOURCE_TRAIN_MIN_POS_FRAC = 0.02
 
 # Data config
@@ -41,10 +41,10 @@ NUM_CLASSES = 2
 IGNORE_INDEX = 255
 OUTPUT_DIR = "outputs/ropama_da__source_only__ro2pa"
 ROOT = "data/deforest_patches"
-SOURCE = "RO"
-TARGET = "PA"
+SOURCE = "PA"
+TARGET = "RO"
 
-# %%
+# %% Main Script Function
 
 def main():
     seed_train(SEED) # Experiment seed for basic reproducibility
@@ -59,7 +59,7 @@ def main():
                                    min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
     val_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="valid",
                                    transform=None, stats=source_train_stats,
-                                   min_pos_frac=None)
+                                   min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
     
     # Load Valid Dataset for Target Domain (train is not loaded for source-only)
     val_target_ds = PatchDataset(root=ROOT, domain=TARGET, split="valid",

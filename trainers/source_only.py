@@ -15,7 +15,7 @@ from .base_trainer import BaseTrainer
 
 # From Pytorch
 import torch.optim as optim
-from torch.optim.lr_scheduler import PolynomialLR
+from torch.optim.lr_scheduler import PolynomialLR, ConstantLR
 import torch.nn as nn
 
 # %%
@@ -37,13 +37,15 @@ class SourceOnlyTrainer(BaseTrainer):
             "learning_rate": lr,
             "optimizer": "Adam",
             "criterion": "CrossEntropyLoss",
-            "scheduler": "PolynomialLR",
-            "power": 0.9
+            "scheduler": "ConstantLR",
+            # "scheduler": "PolynomialLR",
+            # "power": 0.9
         })
         
     def train(self, num_epochs: int):
         # PyTorch Polynomial LR Scheduler with standard power=0.9
-        scheduler = PolynomialLR(self.optimizer, total_iters=num_epochs, power=0.9)
+        # scheduler = PolynomialLR(self.optimizer, total_iters=num_epochs, power=0.9)
+        scheduler = ConstantLR(self.optimizer, factor=1.0, total_iters=num_epochs)
         
         print(f"[*] Starting training for {num_epochs} epochs. Monitoring metric: val_source/{self.monitor_metric}")
         

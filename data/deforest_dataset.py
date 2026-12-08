@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch.utils.data import Dataset
+from torchvision import tv_tensors
 import pandas as pd
 
 # From our libraries
@@ -60,9 +61,10 @@ class PatchDataset(Dataset):
         y = torch.from_numpy(np.array(self._labels[p])).long() # (S, S)
 
         if self.transform is not None:
-            x, y = self.transform(x, y)
+            x, y = self.transform(tv_tensors.Image(x), tv_tensors.Mask(y))
+            x, y = x.as_subclass(torch.Tensor), y.as_subclass(torch.Tensor)
 
         if self.stats is not None:
             x = self.stats.normalize(x, clip=False)  # x is already a tensor
             
-        return {"image": x, "mask": y}      
+        return {"image": x, "mask": y}
