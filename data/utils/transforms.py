@@ -27,8 +27,8 @@ class RandomD8(v2.Transform):
     6: horizontal flip + 90-degree rotation (reflection across the main diagonal)
     7: vertical flip + 90-degree rotation (reflection across the secondary diagonal)
     """
-    def __init__(self):
-        super().__init__()
+    
+    # When __init__ is omitted, it uses its parent's __init__ 
 
     def _apply_d8(self, tensor: torch.Tensor, k: int) -> torch.Tensor:
         # tensor has shape (..., H, W)

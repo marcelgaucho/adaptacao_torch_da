@@ -37,53 +37,37 @@ class SegmentationEvaluator:
         self.precision = MulticlassPrecision(num_classes=num_classes, ignore_index=ignore_index, average=avg_mode).to(device)
         self.recall = MulticlassRecall(num_classes=num_classes, ignore_index=ignore_index, average=avg_mode).to(device)
         
-    def evaluate(self, model: nn.Module, val_loader) -> dict:
-        """
-        Evaluates the model on a given validation or test loader.
-        """
-        model.eval()
+        # Metric-Object map
+        self._metrics = {"mIoU": self.miou, "F1-Score": self.f1,
+                         "Precision": self.precision, "Recall": self.recall}
         
-        # Reset all metric states before starting evaluation
-        self.miou.reset()
-        self.f1.reset()
-        self.precision.reset()
-        self.recall.reset()
+    def reset(self):
+        """Resets all accumulated metric states."""
+        for m in self._metrics.values():
+            m.reset()
+            
+    def update(self, preds, masks):
+        """Updates metric states with a batch of predicted masks and targets."""
+        for m in self._metrics.values():
+            m.update(preds, masks)
+            
+    def compute(self) -> dict:
+        """Computes and returns the final metric dictionary from accumulated states."""
+        out = {k: m.compute() for k, m in self._metrics.items()}
         
-        with torch.no_grad():
-            for batch in val_loader:
-                images = batch["image"].to(self.device)
-                masks = batch["mask"].to(self.device)
-                
-                # Forward pass and prediction extraction
-                outputs = model(images)
-                preds = torch.argmax(outputs, dim=1)
-                
-                # Update metric states with current batch predictions and targets
-                self.miou.update(preds, masks)
-                self.f1.update(preds, masks)
-                self.precision.update(preds, masks)
-                self.recall.update(preds, masks)
-                
-        # Compute metrics
-        miou_val = self.miou.compute()
-        f1_val = self.f1.compute()
-        precision_val = self.precision.compute()
-        recall_val = self.recall.compute()
-                
-        # Only the positive class is used when num_classes = 2
-        if self.is_binary:
-            return {
-                "mIoU": miou_val[1].item(),
-                "F1-Score": f1_val[1].item(),
-                "Precision": precision_val[1].item(),
-                "Recall": recall_val[1].item()
-            }
-        else:
-            return {
-                "mIoU": miou_val.item(),
-                "F1-Score": f1_val.item(),
-                "Precision": precision_val.item(),
-                "Recall": recall_val.item()
-            }
-
-
+        if self.is_binary: # Get metric for the positive class
+            return {k: v[1].item() for k, v in out.items()}
+            
+        return {k: v.item() for k, v in out.items()} # Convert tensor outputs to native Python floats
+    
+    @torch.no_grad()
+    def evaluate(self, model, loader) -> dict:
+        """Evaluates the model on a given validation or test DataLoader."""
+        model.eval() # Put model in eval mode
+        self.reset() # Reset all metric states before starting evaluation
+        
+        for batch in loader:
+            preds = model(batch["image"].to(self.device)).argmax(dim=1) # Prediction computation and extraction
+            self.update(preds, batch["mask"].to(self.device)) # Metrics update with the batch prediction
+            
+        return self.compute()

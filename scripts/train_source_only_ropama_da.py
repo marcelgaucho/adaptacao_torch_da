@@ -17,6 +17,7 @@ from torch.utils.data import DataLoader
 # From our modules
 from data.patches.deforestation import MinMaxStats
 from data.deforest_dataset import PatchDataset
+from data.utils.transforms import RandomD8
 from models.resunet import ResUnet
 from trainers.source_only import SourceOnlyTrainer
 from utils.seed import seed_train
@@ -48,6 +49,9 @@ TARGET = "RO"
 
 def main():
     seed_train(SEED) # Experiment seed for basic reproducibility
+    
+    # Load D8 transform for data augmentation
+    transform = RandomD8()
 
     # Load min/max stored statistics for Source/Train
     stats_path = MinMaxStats.path_for(ROOT, SOURCE, split="train")
@@ -55,11 +59,11 @@ def main():
         
     # Load Datasets for Source Domain
     train_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="train",
-                                   transform=None, stats=source_train_stats,
+                                   transform=transform, stats=source_train_stats,
                                    min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
     val_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="valid",
-                                   transform=None, stats=source_train_stats,
-                                   min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
+                                 transform=None, stats=source_train_stats,
+                                 min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
     
     # Load Valid Dataset for Target Domain (train is not loaded for source-only)
     val_target_ds = PatchDataset(root=ROOT, domain=TARGET, split="valid",
