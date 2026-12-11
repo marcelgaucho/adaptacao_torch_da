@@ -21,6 +21,7 @@ from data.utils.transforms import RandomD8
 from models.resunet import ResUnet
 from trainers.source_only import SourceOnlyTrainer
 from utils.seed import seed_train
+from evaluators.segmentation_evaluator import SegmentationEvaluator
 
 # %% Experiment configuration
 
@@ -33,7 +34,7 @@ SEED = 42
 WORKERS = 0 if DEBUG else 4
 BATCH_SIZE = 16
 LR = 1e-4
-EPOCHS = 5 if DEBUG else 40
+EPOCHS = 4 if DEBUG else 40
 SOURCE_TRAIN_MIN_POS_FRAC = 0.02
 
 # Data config
@@ -102,6 +103,40 @@ def main():
     print("[*] Starting Source-Only training pipeline...")
     trainer.train(EPOCHS)
     print("[*] Source-only training completed successfully!")
+    
+    # Load best checkpoint saved during training before test evaluation
+    best_ckpt = trainer.save_dir / "best_model.pth"
+    if best_ckpt.exists():
+        model.load_state_dict(torch.load(best_ckpt, map_location=DEVICE, weights_only=True))
+        print(f"[*] Loaded best checkpoint from: {best_ckpt}")
+    else:
+        raise RuntimeError(f"[!] Best checkpoint not found at {best_ckpt}.")
+    
+    # Load the test dataset for Source and Target domains
+    test_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="test",
+                                  transform=None, stats=source_train_stats,
+                                  min_pos_frac=None)
+    test_target_ds = PatchDataset(root=ROOT, domain=TARGET, split="test",
+                                  transform=None, stats=source_train_stats,
+                                  min_pos_frac=None)
+    
+    # Build DataLoaders from the test Datasets to produce 4D (B, C, H, W) batches
+    test_source_loader = DataLoader(test_source_ds, batch_size=BATCH_SIZE, shuffle=False,
+                                    num_workers=WORKERS, pin_memory=PIN_MEMORY)
+    test_target_loader = DataLoader(test_target_ds, batch_size=BATCH_SIZE, shuffle=False,
+                                    num_workers=WORKERS, pin_memory=PIN_MEMORY)    
+    
+    # Compute metrics for test set of Source and Target domains
+    evaluator = SegmentationEvaluator(NUM_CLASSES, DEVICE, IGNORE_INDEX)
+    test_source_metrics = evaluator.evaluate(model, test_source_loader)
+    test_target_metrics = evaluator.evaluate(model, test_target_loader)
+    
+    print('Test Source Metrics: ', test_source_metrics)
+    print('Test Target Metrics: ', test_target_metrics)
+    
+    
+    
+    
     
 # %% Execute main
 
