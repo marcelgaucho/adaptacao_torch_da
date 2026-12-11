@@ -21,6 +21,7 @@ from data.utils.transforms import RandomD8
 from models.resunet import ResUnet
 from trainers.source_only import SourceOnlyTrainer
 from utils.seed import seed_train
+from utils.save import save_test_metrics_json
 from evaluators.segmentation_evaluator import SegmentationEvaluator
 
 # %% Experiment configuration
@@ -134,9 +135,9 @@ def main():
     print('Test Source Metrics: ', test_source_metrics)
     print('Test Target Metrics: ', test_target_metrics)
     
-    
-    
-    
+    # Export results dict including metrics to JSON
+    save_test_metrics_json(trainer.run_dir, SOURCE, TARGET, NUM_CLASSES, IGNORE_INDEX, 
+                           test_source_metrics, test_target_metrics)  
     
 # %% Execute main
 

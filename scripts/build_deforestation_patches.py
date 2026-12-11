@@ -10,7 +10,8 @@ Created on Wed Nov 25 16:49:53 2026
 
 # From our modules
 from data.patches.deforestation import (DatasetLayout, RasterReader, ChangeLabelBuilder, PatchExtractor,
-                                        FusedPatchPipeline, PatchStore, MinMaxStats, StatsCalculator)
+                                        FusedPatchPipeline, PatchStore, MinMaxStats, StatsCalculator,
+                                        ExtractionConfig)
 
 # From other modules
 import numpy as np
@@ -18,53 +19,29 @@ import numpy as np
 # %%
 
 def main():
-    # Extraction parameters
-    patch_size = 128
-    overlap_by_split = {
-        "train": 0.9,
-        "valid": 0.9,
-        "test": 0.9,
-    }
-    padding = True
-    out_dir = 'data/deforest_patches'
+    # Build configuration as default
+    cfg = ExtractionConfig()
     
-    # Dataset parameters
-    root = r'../deforestation_dataset/'
-    target_class = 1
-    domains = ["MA", "PA", "RO"]
-    image_dtype = np.uint16
-        
-    # Label parameters
-    ignore_class = 255
-    dilation_px = 2 
-    erosion_px = 0
-    
-    layout = DatasetLayout(root) # dataset structure
-    store = PatchStore(out_dir, img_dtype=image_dtype) # manage patch and metadata saving
+    layout = DatasetLayout(cfg.dataset_root) # dataset structure
+    store = PatchStore(cfg.patches_root, img_dtype=cfg.image_dtype) # manage patch and metadata saving
     reader = RasterReader() # manage reading a raster
-    label_builder = ChangeLabelBuilder(
-        target_class=target_class,
-        ignore_index=ignore_class,
-        dil_px=dilation_px,
-        ero_px=erosion_px,
-    ) # manage building a deforestation label with an ignore class
+    label_builder = cfg.make_label_builder() # manage building a deforestation label with an ignore class
     
-
-    for domain in domains: # loop though domains in dataset
+    for domain in cfg.domains: # loop though domains in dataset
         for split in ["train", "valid", "test"]: # loop through the data splits
-            if split not in overlap_by_split: # overlap must be defined for split
+            if split not in cfg.overlap_by_split: # overlap must be defined for split
                 raise ValueError(f"Overlap not defined for split '{split}'")
                 
             extractor = PatchExtractor(
-                patch_size, overlap_by_split[split], padding=padding
+                cfg.patch_size, cfg.overlap_by_split[split], padding=cfg.padding
             ) # patch extractor
             pipeline = FusedPatchPipeline(reader, label_builder, extractor) # patch extraction pipeline
             n = store.write(pipeline, layout.samples(domain, split), domain, split) # store the patches
-            print(f"{domain}/{split} (overlap={overlap_by_split[split]}): {n} patches")
+            print(f"{domain}/{split} (overlap={cfg.overlap_by_split[split]}): {n} patches")
             
         # domain min/max, calculated over the original training tiles
         stats = StatsCalculator(RasterReader()).from_samples(layout.samples(domain, "train"))
-        stats.save(MinMaxStats.path_for(out_dir, domain, split="train"))
+        stats.save(MinMaxStats.path_for(cfg.patches_root, domain, split="train"))
         
 # %%
 

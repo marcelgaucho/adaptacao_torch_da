@@ -19,7 +19,7 @@ import numpy as np
 class RasterReader:
     @staticmethod
     def read(path):
-        """Loads a geographic file via pathlib and returns a (C, H, W) array."""
+        """Loads a geographic file via pathlib and returns a (H, W, C) array."""
         # GDAL requires strings, so we cast the Path object
         ds = gdal.Open(str(path))
         if ds is None:
