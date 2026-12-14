@@ -16,9 +16,28 @@ from numpy.lib.stride_tricks import sliding_window_view
 # %%
 
 class PatchExtractor:
-    def __init__(self, patch_size=256, 
-                 overlap_percent=0.25, padding=False):
-        if not (0 <= overlap_percent < 1.0): raise ValueError("overlap_percent must be >= 0 and < 1")
+    """Splits an (H, W, C) array into square patches on a regular, row-major grid.
+
+    The stride is patch_size - int(patch_size * overlap_percent).
+
+    With padding=True, uses the fewest patches that cover the whole array,
+    padding it as evenly as possible on both sides (the extra pixel goes to the
+    bottom/right). Padding is symmetric, or constant if pad_value is given.
+    With padding=False, only patches fully inside the array are extracted, so
+    the bottom/right borders may be left uncovered.
+
+    Coordinates are [ymin, xmin, ymax, xmax] relative to the original array, and
+    can therefore be negative or exceed its size when padding is used.
+
+    Two ways to use it:
+        patches, coords = extractor(array)                  # all patches at once
+        for patches, coords, bounds in extractor.iter_batches(array, batch_size):
+            ...                                             # batch by batch
+    """
+    
+    def __init__(self, patch_size=256, overlap_percent=0.25, padding=False):
+        if not (0 <= overlap_percent < 1.0): 
+            raise ValueError("overlap_percent must be >= 0 and < 1.")
             
         self.patch_size = patch_size
         self.overlap_percent = overlap_percent
@@ -32,71 +51,104 @@ class PatchExtractor:
         
         self.padding = padding
         
-    def __call__(self, array, get_coords=True, pad_value=None):
+    def plan(self, array, pad_value=None):
         """
-        array: 3D array [H, W, C]
-        Returns patches (N, S, S, C) and coords (with get_coords==True) (N, 4) = [ymin, xmin, ymax, xmax], relatives to the original array (can be negative with padding).
-        """
-        if len(array.shape) != 3:
-            raise ValueError('Image must be in shape (Height, Width, Channels)') # Image shape restriction
+        Pads the array (if self.padding) and computes the patch grid, without extracting patches.
 
-        h, w, c = array.shape # tile dimenstions
+        array: 3D array [H, W, C]
+        Returns:
+            array:  the (possibly padded) array that patches are cropped from
+            coords: (N, 4) = [ymin, xmin, ymax, xmax], relative to the ORIGINAL array
+                    (can be negative or exceed the tile when padding is used)
+            origin: (start_y, start_x) coordinate of the padded array's top-left pixel,
+                    in original-array coordinates ((0, 0) without padding)            
+        """
+        if array.ndim != 3:
+            raise ValueError("Image must be in shape (Height, Width, Channels)")  # Image shape restriction
+            
+        h, w, _ = array.shape  # tile dimensions
+        S, stride = self.patch_size, self.stride  # patch size and stride for extraction
         
-        S, stride = self.patch_size, self.stride # patch size and stride for extraction
-        
-        # Symmetric padding
         if self.padding:
-            # 1. Calculate 'SAME' Padding (TensorFlow style)
-            out_h = math.ceil(h / self.stride)
-            out_w = math.ceil(w / self.stride)
+            # 1. Minimum number of patches, at this stride, needed to cover the image
+            out_h = max(1, math.ceil((h - S) / stride) + 1)
+            out_w = max(1, math.ceil((w - S) / stride) + 1)
             
-            # Get how much it overflowed the border (if it happens)
-            pad_h_total = max(0, (out_h - 1) * self.stride + self.patch_size - h)
-            pad_w_total = max(0, (out_w - 1) * self.stride + self.patch_size - w)
+            # How much the last patch overflows the border
+            pad_h_total = max(0, (out_h - 1) * stride + S - h)
+            pad_w_total = max(0, (out_w - 1) * stride + S - w)
             
-            # If odd, bottom and right stay with 1 more pixel
+            # If odd, bottom and right get 1 more pixel
             top, left = pad_h_total // 2, pad_w_total // 2
             bottom, right = pad_h_total - top, pad_w_total - left
-            pad_width = ((top, bottom), (left, right), (0,0))
+            pad_width = ((top, bottom), (left, right), (0, 0))
             
-            # 2. Apply Symmetric Padding
-            if pad_value is None: # default is symmetric padding
-                array = np.pad(array, pad_width, mode='symmetric')
-            else: # constant padding if value is passed
+            # 2. Apply padding: symmetric by default, constant if a value is passed
+            if pad_value is None:
+                array = np.pad(array, pad_width, mode="symmetric")
+            else:
                 array = np.pad(array, pad_width, mode="constant", constant_values=pad_value)
-            
-            # Global pixel offset (relative to original top-left 0,0)
-            # Starting at -top/-left because the patch window starts "outside" the original image
+                
+            # The patch grid starts "outside" the original image
             start_y, start_x = -top, -left
-        # Only valid pixels
         else:
             if h < S or w < S:
-                raise ValueError(f"Tile ({h}x{w}) is smaller than patch size ({S}); use padding=True") # patch is greater than tile case
-                
-            # VALID: No padding, calculate how many full patches fit
-            out_h = (h - self.patch_size) // self.stride + 1
-            out_w = (w - self.patch_size) // self.stride + 1
-            
-            # Valid pixels start in (0, 0)
+                raise ValueError(f"Tile ({h}x{w}) is smaller than patch size ({S}); use padding=True")
+
+            # VALID: no padding, count how many full patches fit
+            out_h = (h - S) // stride + 1
+            out_w = (w - S) // stride + 1
             start_y, start_x = 0, 0
             
-        # 2. Build an (out_h, out_w) grid of (S, S, C) patches with step `stride` and flatten into N patches
-        windows = sliding_window_view(array, (S, S), axis=(0, 1))[::stride, ::stride] # (out_h (+1?), out_w (+1?), C, S, S); trimmed next line
-        windows = windows[:out_h, :out_w].transpose(0, 1, 3, 4, 2) # (out_h, out_w, S, S, C)
-        patches = windows.reshape(-1, S, S, c) # (N, S, S, C)
-        
-        if not get_coords: 
-            return patches # Return only patches if get_coords == False
-        
-        # 3. Generate Coordinates (Bounding Boxes in pixels)
-        # Format: [ymin, xmin, ymax, xmax] relative to original image
+        # 3. Patch coordinates (bounding boxes in pixels) [ymin, xmin, ymax, xmax], row-major order
         ys = start_y + stride * np.arange(out_h)
         xs = start_x + stride * np.arange(out_w)
         yy, xx = np.meshgrid(ys, xs, indexing="ij")
         ymin, xmin = yy.ravel(), xx.ravel()
         coords = np.stack([ymin, xmin, ymin + S, xmin + S], axis=1)
-                
-        return patches, coords    
+        
+        return array, coords, (start_y, start_x)
+    
+    def crop(self, array, coords, origin):
+        """
+        Crops patches from the array returned by `plan`.
+
+        coords: (N, 4) subset (or all) of the coords returned by `plan`
+        origin: (start_y, start_x) returned by `plan`
+        Returns patches (N, S, S, C).
+        """
+        oy, ox = origin
+        S = self.patch_size
+        return np.stack([array[y - oy:y - oy + S, x - ox:x - ox + S] for y, x, *_ in coords])
+    
+    def iter_batches(self, array, batch_size, pad_value=None):
+        """
+        Lazily yields (patches, coords, bounds) in batches, so the patches of a large
+        tile never exist in memory all at once.
+
+        patches: (B, S, S, C)
+        coords:  (B, 4) = [ymin, xmin, ymax, xmax], relative to the original array
+        bounds:  (min_y, min_x, max_y, max_x) over ALL patches of the tile (same for every
+                 batch), as expected by MidpointPatchMerger.add
+        """
+        array, coords, origin = self.plan(array, pad_value)
+        bounds = (coords[:, 0].min(), coords[:, 1].min(),
+                  coords[:, 2].max(), coords[:, 3].max())
+        
+        for i in range(0, len(coords), batch_size):
+            batch_coords = coords[i:i + batch_size]
+            yield self.crop(array, batch_coords, origin), batch_coords, bounds
+            
+    def __call__(self, array, get_coords=True, pad_value=None):
+        """
+        array: 3D array [H, W, C]
+        Returns patches (N, S, S, C) and, with get_coords==True, coords (N, 4) =
+        [ymin, xmin, ymax, xmax], relative to the original array (can be negative with padding).
+        """
+        array, coords, origin = self.plan(array, pad_value)
+        patches = self.crop(array, coords, origin)
+
+        return (patches, coords) if get_coords else patches
     
 # %%
 
