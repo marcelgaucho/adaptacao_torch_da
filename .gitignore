@@ -10,3 +10,4 @@ pyrightconfig.json
 archive/
 chn10_domain_config/
 data/deforest_patches/
+.spyproject/

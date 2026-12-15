@@ -13,5 +13,4 @@ from .extraction import PatchExtractor
 from .pipeline import FusedPatchPipeline
 from .store import PatchStore
 from .stats import MinMaxStats, StatsCalculator
-from .config import ExtractionConfig
 from .merging import MidpointPatchMerger

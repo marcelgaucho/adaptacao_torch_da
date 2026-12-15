@@ -10,8 +10,8 @@ Created on Wed Nov 25 16:49:53 2026
 
 # From our modules
 from data.patches.deforestation import (DatasetLayout, RasterReader, ChangeLabelBuilder, PatchExtractor,
-                                        FusedPatchPipeline, PatchStore, MinMaxStats, StatsCalculator,
-                                        ExtractionConfig)
+                                        FusedPatchPipeline, PatchStore, MinMaxStats, StatsCalculator)
+from config.extraction import ExtractionConfig
 
 # From other modules
 import numpy as np
