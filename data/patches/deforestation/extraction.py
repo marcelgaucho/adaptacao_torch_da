@@ -157,7 +157,7 @@ if __name__ == "__main__":
     img = np.arange(8 * 8 * 1).reshape(8, 8, 1)
 
     # Extract 4x4 patches with 50% overlap (stride = 2) and symmetric padding
-    extractor = PatchExtractor(patch_size=4, overlap_percent=0.5, padding=True)
+    extractor = PatchExtractor(patch_size=4, overlap_percent=0.25, padding=True)
     patches, coords = extractor(img, get_coords=True)
 
     print("Patches shape:", patches.shape)  # (16, 4, 4, 1)
@@ -166,7 +166,9 @@ if __name__ == "__main__":
     print("First coord:", coords[0])      # [-1 -1  3  3]
     print("Last coord:", coords[-1])        # [ 5  5  9  9]
 
-    # Visualize the padded 10x10 grid (top/bottom/left/right padded by 1 px)
-    padded_view = np.pad(img[:, :, 0], ((1, 1), (1, 1)), mode="symmetric")
-    print("\nPadded 10x10 grid (1px border around original 8x8):\n", padded_view)
+    # Visualize the padded 10x10 grid (top/bottom/left/right padded by pad_px px)
+    pad_px = 1
+    padded_view = np.pad(img[:, :, 0], ((pad_px, pad_px), (pad_px, pad_px)),
+                         mode="symmetric")
+    print(f"\nPadded 10x10 grid ({pad_px}px border around original 8x8):\n", padded_view)
     

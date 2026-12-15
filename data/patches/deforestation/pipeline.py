@@ -51,8 +51,9 @@ class FusedPatchPipeline:
         fused = np.concatenate([img_t1, img_t2], axis=-1) # image fusion
         target = self.label_builder(lbl_t1, lbl_t2) # build label
         
+        # Extract aligned patches for input (fused) and target; pad target border with IGNORE_INDEX
         x, coords = self.extractor(fused) # X patch extraction
-        y, coords_y = self.extractor(target) # Y patch extraction
+        y, coords_y = self.extractor(target, pad_value=self.label_builder.ignore_index) # Y patch extraction 
         
         if not np.array_equal(coords, coords_y): # x and y patch coordinates must be equal
             raise ValueError(f"{sample.name}: x and y extracted patch coordinates do not match")
