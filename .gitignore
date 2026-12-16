@@ -9,5 +9,5 @@ pyrightconfig.json
 /log_*.log
 archive/
 chn10_domain_config/
-data/deforest_patches/
+deforest_patches/
 .spyproject/

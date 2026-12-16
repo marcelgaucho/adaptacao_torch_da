@@ -155,13 +155,18 @@ class BaseTrainer(ABC):
             json.dump(self.config, f, indent=4)
         print(f"[*] Experiment configuration saved in: {filepath}")
         
+    def update_config(self, extra: dict):
+        """Adds entries to the run config."""
+        self.config.update(extra)
+        
     def check_and_save_best_model(self, metrics: dict, epoch: int):
         """Centralized logic to check and save the best model checkpoint based on valid source metrics."""
         current_metric = metrics.get(self.monitor_metric, 0.0)
         if current_metric > self.best_metric_value:
             self.best_metric_value = current_metric
             self._save_checkpoint("best_model.pth")
-            print(f">>> [Checkpoint] New best model saved! ({self.monitor_metric}: {self.best_metric_value:.4f}) at epoch {epoch}")
+            self.config.update({"best_epoch": epoch, "best_metric_value": current_metric})
+            print(f">>> New best model saved! ({self.monitor_metric}: {self.current_metric:.4f}) at epoch {epoch}")
         
     @abstractmethod
     def train(self, num_epochs: int):

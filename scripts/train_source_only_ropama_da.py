@@ -8,7 +8,7 @@ Created on Thu Dec  3 21:04:37 2026
 # %% Imports
 
 # From standard modules
-
+from dataclasses import asdict
 
 # From Pytorch
 import torch
@@ -23,67 +23,67 @@ from trainers.source_only import SourceOnlyTrainer
 from utils.seed import seed_train
 from utils.save import save_test_metrics_json
 from evaluators.segmentation_evaluator import SegmentationEvaluator
+from configs import ModelConfig, ExtractionConfig, TrainConfig, ExperimentConfig, build_experiment_config
 
 # %% Experiment configuration
 
-# ---- Experiment config ----
-# Train config
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
-PIN_MEMORY = DEVICE == "cuda"
-DEBUG = True
-SEED = 42
-WORKERS = 0 if DEBUG else 4
-BATCH_SIZE = 16
-LR = 1e-4
-EPOCHS = 4 if DEBUG else 40
-SOURCE_TRAIN_MIN_POS_FRAC = 0.02
-
-# Data config
-CHANNELS = 14
-NUM_CLASSES = 2
-IGNORE_INDEX = 255
-OUTPUT_DIR = "outputs/ropama_da__source_only__ro2pa"
-ROOT = "data/deforest_patches"
+# Experiment config
+METHOD = "source_only"
 SOURCE = "PA"
 TARGET = "RO"
+
+# DEBUG mode overrides epochs with a small number
+DEBUG = True
+
+# Training epochs
+EPOCHS = 40
+
+# Machine train config
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+PIN_MEMORY = DEVICE == "cuda"
 
 # %% Main Script Function
 
 def main():
-    seed_train(SEED) # Experiment seed for basic reproducibility
+    cfg = build_experiment_config(METHOD, SOURCE, TARGET, EPOCHS, DEBUG) # Build Experiment config
+    ext = ExtractionConfig.load(cfg.patches_root) # Recover Extraction config
+    seed_train(cfg.train.seed) # Experiment seed for basic reproducibility
     
     # Load D8 transform for data augmentation
     transform = RandomD8()
 
     # Load min/max stored statistics for Source/Train
-    stats_path = MinMaxStats.path_for(ROOT, SOURCE, split="train")
+    stats_path = MinMaxStats.path_for(cfg.patches_root, cfg.source, split="train")
     source_train_stats = MinMaxStats.load(stats_path)
+    
+    in_channels = len(source_train_stats.min) # derived from source train stats
         
     # Load Datasets for Source Domain
-    train_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="train",
+    train_source_ds = PatchDataset(root=cfg.patches_root, domain=cfg.source, split="train",
                                    transform=transform, stats=source_train_stats,
-                                   min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
-    val_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="valid",
+                                   min_pos_frac=cfg.train.source_min_pos_frac)
+    val_source_ds = PatchDataset(root=cfg.patches_root, domain=cfg.source, split="valid",
                                  transform=None, stats=source_train_stats,
-                                 min_pos_frac=SOURCE_TRAIN_MIN_POS_FRAC)
+                                 min_pos_frac=cfg.train.source_min_pos_frac)
     
     # Load Valid Dataset for Target Domain (train is not loaded for source-only)
-    val_target_ds = PatchDataset(root=ROOT, domain=TARGET, split="valid",
+    val_target_ds = PatchDataset(root=cfg.patches_root, domain=cfg.target, split="valid",
                                  transform=None, stats=source_train_stats,
                                  min_pos_frac=None)
 
     # Build DataLoaders for Source Domain
-    train_source_loader = DataLoader(train_source_ds, batch_size=BATCH_SIZE, shuffle=True,
-                                     num_workers=WORKERS, pin_memory=PIN_MEMORY)
-    val_source_loader = DataLoader(val_source_ds, batch_size=BATCH_SIZE, shuffle=False, 
-                                   num_workers=WORKERS, pin_memory=PIN_MEMORY)
+    train_source_loader = DataLoader(train_source_ds, batch_size=cfg.train.batch_size, shuffle=True,
+                                     num_workers=cfg.train.workers, pin_memory=PIN_MEMORY)
+    val_source_loader = DataLoader(val_source_ds, batch_size=cfg.train.batch_size, shuffle=False, 
+                                   num_workers=cfg.train.workers, pin_memory=PIN_MEMORY)
     
     # Build Valid DataLoader for Target Domain
-    val_target_loader = DataLoader(val_target_ds, batch_size=BATCH_SIZE, shuffle=False,
-                                   num_workers=WORKERS, pin_memory=PIN_MEMORY)
+    val_target_loader = DataLoader(val_target_ds, batch_size=cfg.train.batch_size, shuffle=False,
+                                   num_workers=cfg.train.workers, pin_memory=PIN_MEMORY)
     
     # Build ResUnet model
-    model = ResUnet(in_channels=CHANNELS, out_channels=NUM_CLASSES, features=[64, 128, 256, 512])
+    model = ResUnet(in_channels=in_channels, out_channels=cfg.model.num_classes,
+                    features=cfg.model.features)
     
     # Initialize SourceOnlyTrainer
     trainer = SourceOnlyTrainer(
@@ -92,52 +92,22 @@ def main():
         train_target_loader=None,  # Not used in pure source-only training
         val_source_loader=val_source_loader,
         val_target_loader=val_target_loader,
-        lr=LR,
+        lr=cfg.train.lr,
         device=DEVICE,
-        num_classes=NUM_CLASSES,
-        output_dir=OUTPUT_DIR,
-        ignore_index=IGNORE_INDEX,
-        monitor_metric="F1-Score"
+        num_classes=cfg.model.num_classes,
+        output_dir=f"{cfg.output_root}/{cfg.run_name}",
+        ignore_index=ext.ignore_index,
+        monitor_metric=cfg.train.monitor_metric
     )
+    
+    # One unique config.json per run, containing everything the test needs
+    trainer.config.update({"experiment": asdict(cfg), "extraction": asdict(ext),
+                           "in_channels": in_channels})
     
     # Execute the Training Loop
     print("[*] Starting Source-Only training pipeline...")
-    trainer.train(EPOCHS)
+    trainer.train(cfg.train.epochs)
     print("[*] Source-only training completed successfully!")
-    
-    # Load best checkpoint saved during training before test evaluation
-    best_ckpt = trainer.save_dir / "best_model.pth"
-    if best_ckpt.exists():
-        model.load_state_dict(torch.load(best_ckpt, map_location=DEVICE, weights_only=True))
-        print(f"[*] Loaded best checkpoint from: {best_ckpt}")
-    else:
-        raise RuntimeError(f"[!] Best checkpoint not found at {best_ckpt}.")
-    
-    # Load the test dataset for Source and Target domains
-    test_source_ds = PatchDataset(root=ROOT, domain=SOURCE, split="test",
-                                  transform=None, stats=source_train_stats,
-                                  min_pos_frac=None)
-    test_target_ds = PatchDataset(root=ROOT, domain=TARGET, split="test",
-                                  transform=None, stats=source_train_stats,
-                                  min_pos_frac=None)
-    
-    # Build DataLoaders from the test Datasets to produce 4D (B, C, H, W) batches
-    test_source_loader = DataLoader(test_source_ds, batch_size=BATCH_SIZE, shuffle=False,
-                                    num_workers=WORKERS, pin_memory=PIN_MEMORY)
-    test_target_loader = DataLoader(test_target_ds, batch_size=BATCH_SIZE, shuffle=False,
-                                    num_workers=WORKERS, pin_memory=PIN_MEMORY)    
-    
-    # Compute metrics for test set of Source and Target domains
-    evaluator = SegmentationEvaluator(NUM_CLASSES, DEVICE, IGNORE_INDEX)
-    test_source_metrics = evaluator.evaluate(model, test_source_loader)
-    test_target_metrics = evaluator.evaluate(model, test_target_loader)
-    
-    print('Test Source Metrics: ', test_source_metrics)
-    print('Test Target Metrics: ', test_target_metrics)
-    
-    # Export results dict including metrics to JSON
-    save_test_metrics_json(trainer.run_dir, SOURCE, TARGET, NUM_CLASSES, IGNORE_INDEX, 
-                           test_source_metrics, test_target_metrics)  
     
 # %% Execute main
 

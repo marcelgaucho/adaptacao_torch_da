@@ -31,7 +31,7 @@ class ExtractionConfig:
         "test": 0.9
     })
     padding: bool = True
-    patches_root: str = "data/deforest_patches"
+    patches_root: str = "deforest_patches/"
     
     # Dataset parameters
     dataset_root: str = "../deforestation_dataset/"
@@ -54,7 +54,7 @@ class ExtractionConfig:
                               padding=self.padding)
     
     def make_label_builder(self):
-        return ChangeLabelBuilder(self.target_class, self.ignore_class,
+        return ChangeLabelBuilder(self.target_class, self.ignore_index,
                                   self.dilation_px, self.erosion_px)
     
     # --- persistence: lives next to the patches it describes ---

@@ -11,7 +11,7 @@ Created on Wed Nov 25 16:49:53 2026
 # From our modules
 from data.patches.deforestation import (DatasetLayout, RasterReader, ChangeLabelBuilder, PatchExtractor,
                                         FusedPatchPipeline, PatchStore, MinMaxStats, StatsCalculator)
-from config.extraction import ExtractionConfig
+from configs import ExtractionConfig
 
 # From other modules
 import numpy as np
@@ -19,8 +19,8 @@ import numpy as np
 # %%
 
 def main():
-    # Build configuration as default
-    cfg = ExtractionConfig()
+    cfg = ExtractionConfig() # Build configuration as default
+    cfg.save() # Save extraction config to JSON
     
     layout = DatasetLayout(cfg.dataset_root) # dataset structure
     store = PatchStore(cfg.patches_root, img_dtype=cfg.image_dtype) # manage patch and metadata saving
@@ -28,13 +28,11 @@ def main():
     label_builder = cfg.make_label_builder() # manage building a deforestation label with an ignore class
     
     for domain in cfg.domains: # loop though domains in dataset
-        for split in ["train", "valid", "test"]: # loop through the data splits
+        for split in ["train", "valid"]: # only for (train, valid), test is evaluated on-the-fly
             if split not in cfg.overlap_by_split: # overlap must be defined for split
                 raise ValueError(f"Overlap not defined for split '{split}'")
                 
-            extractor = PatchExtractor(
-                cfg.patch_size, cfg.overlap_by_split[split], padding=cfg.padding
-            ) # patch extractor
+            extractor = cfg.make_extractor(split=split) # patch extractor
             pipeline = FusedPatchPipeline(reader, label_builder, extractor) # patch extraction pipeline
             n = store.write(pipeline, layout.samples(domain, split), domain, split) # store the patches
             print(f"{domain}/{split} (overlap={cfg.overlap_by_split[split]}): {n} patches")
