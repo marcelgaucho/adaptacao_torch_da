@@ -165,8 +165,8 @@ class BaseTrainer(ABC):
         if current_metric > self.best_metric_value:
             self.best_metric_value = current_metric
             self._save_checkpoint("best_model.pth")
-            self.config.update({"best_epoch": epoch, "best_metric_value": current_metric})
-            print(f">>> New best model saved! ({self.monitor_metric}: {self.current_metric:.4f}) at epoch {epoch}")
+            self.update_config({"best_epoch": epoch, "best_metric_value": current_metric})
+            print(f">>> New best model saved! ({self.monitor_metric}: {current_metric:.4f}) at epoch {epoch}")
         
     @abstractmethod
     def train(self, num_epochs: int):

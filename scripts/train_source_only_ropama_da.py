@@ -102,7 +102,7 @@ def main():
     )
     
     # One unique config.json per run, containing everything the test needs
-    trainer.config.update({
+    trainer.update_config({
         "experiment": asdict(cfg),
         "extraction": asdict(ext),
         "in_channels": in_channels,
