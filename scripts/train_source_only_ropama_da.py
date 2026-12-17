@@ -9,6 +9,7 @@ Created on Thu Dec  3 21:04:37 2026
 
 # From standard modules
 from dataclasses import asdict
+from pathlib import Path
 
 # From Pytorch
 import torch
@@ -101,8 +102,15 @@ def main():
     )
     
     # One unique config.json per run, containing everything the test needs
-    trainer.config.update({"experiment": asdict(cfg), "extraction": asdict(ext),
-                           "in_channels": in_channels})
+    trainer.config.update({
+        "experiment": asdict(cfg),
+        "extraction": asdict(ext),
+        "in_channels": in_channels,
+        "paths": {
+            "patches_root": str(Path(cfg.patches_root).resolve()),
+            "dataset_root": str(Path(ext.dataset_root).resolve()),
+        }
+    })
     
     # Execute the Training Loop
     print("[*] Starting Source-Only training pipeline...")
