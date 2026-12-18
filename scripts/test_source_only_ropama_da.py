@@ -33,6 +33,7 @@ CHECKPOINT = "best_model.pth"     # or "source_only_final.pth"
 TEST_OVERLAP = 0.5
 BATCH_SIZE = 32
 SAVE_PREDS = True # save georeferenced predicted mosaics
+EVAL_PATCHES = True # also report patch-level metrics
 
 # -- Machine config
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -71,6 +72,8 @@ def main():
     mosaic_eval = MosaicEvaluator(
         inference, RasterReader(), ext.make_label_builder(),
         SegmentationEvaluator(cfg.model.num_classes, DEVICE, ext.ignore_index),
+        patch_evaluator=(SegmentationEvaluator(cfg.model.num_classes, DEVICE, ext.ignore_index)
+                         if EVAL_PATCHES else None)
     )
     
     # Outputs go inside the run, one folder per (checkpoint, overlap) so reruns don't overwrite
@@ -84,7 +87,9 @@ def main():
             layout.samples(domain, "test"),
             save_dir=(test_dir / "predictions" / domain) if SAVE_PREDS else None,
         )
-        print(f"Test {role} metrics: {results[role]}")
+        print(f"Test {role} metrics: {results[role]['mosaic']}")
+        if EVAL_PATCHES:
+            print(f"Test {role} patch:  {results[role]['patch']}")
         
     # Metrics + what produced them
     report = {

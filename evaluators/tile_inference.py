@@ -24,9 +24,13 @@ class TileInference:
         self.model, self.extractor, self.stats = model, extractor, stats        
         self.device, self.batch_size, self.img_dtype = device, batch_size, img_dtype # img_dtype must match train patches dtype
         
-    @torch.no_grad()
-    def predict(self, fused: np.ndarray) -> np.ndarray:
-        """(H, W, C) fused tile -> (H, W, 1) uint8 class map."""
+    @torch.inference_mode()
+    def predict(self, fused: np.ndarray, on_batch=None) -> np.ndarray:
+        """
+        (H, W, C) fused tile -> (H, W, 1) uint8 class map.
+        on_batch(pred, coords): optional callback with the batch prediction
+        (B, S, S) uint8 tensor on the model's device, and coords (B, 4) numpy.
+        """
         self.model.eval()
         h, w, _ = fused.shape
         merger = MidpointPatchMerger((h, w, 1), self.extractor.patch_size,
@@ -36,7 +40,11 @@ class TileInference:
         for patches, coords, bounds in self.extractor.iter_batches(fused, self.batch_size):
             x = torch.from_numpy(patches.transpose(0, 3, 1, 2).astype(np.float32)).to(self.device) # -> (B, C, H, W) 
             x = self.stats.normalize(x, clip=False) # normalize using [train] stats
-            pred = self.model(x).argmax(dim=1).to(torch.uint8).cpu().numpy()[..., None] # (B, S, S, 1)
-            merger.add(pred, coords, bounds) # add predictions to merger
+            pred = self.model(x).argmax(dim=1).to(torch.uint8)  # (B, S, S), still on device
+            
+            if on_batch is not None:
+                on_batch(pred, coords)
+            
+            merger.add(pred.cpu().numpy()[..., None], coords, bounds) # add predictions to merger
             
         return merger.result() # (H, W, 1) uint8
