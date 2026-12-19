@@ -34,7 +34,7 @@ class ExtractionConfig:
     patches_root: str = "deforest_patches/"
     
     # Dataset parameters
-    dataset_root: str = "../deforestation_dataset/"
+    dataset_root: str = "deforestation_dataset/"
     target_class: int = 1
     domains: list[str] = field(default_factory=lambda: ["MA", "PA", "RO"])
     image_dtype: str = "uint16" # str, so it serializes to JSON
