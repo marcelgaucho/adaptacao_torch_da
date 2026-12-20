@@ -37,17 +37,22 @@ class DANNTrainer(BaseTrainer):
                  val_source_loader, val_target_loader,
                  feature_layer: nn.Module, feature_channels: int,
                  lr=1e-4, disc_lr=None, domain_weight=1.0, hidden=256, **kwargs):
+        """Initializes DANN hook, discriminator, optimizer, and segmentation loss."""
         super().__init__(model, train_source_loader, train_target_loader,
                          val_source_loader, val_target_loader, **kwargs)
         
-        self.domain_weight = domain_weight
-        self.hook = FeatureHook(feature_layer) # for building feature extractor and label predictor
-        self.discriminator = DomainDiscriminator(feature_channels, hidden).to(self.device)
+        self.domain_weight = domain_weight  # domain loss weight when summing it with seg loss
+        self.hook = FeatureHook(feature_layer)  # captures an intermediate feature map without altering model
+        self.discriminator = DomainDiscriminator(
+            feature_channels, hidden
+        ).to(self.device)  # spatial domain classifier (0 = source, 1 = target)
         
+        # Single optimizer for model and discriminator with per-group learning rates
         self.optimizer = optim.Adam([
             {"params": self.model.parameters(), "lr": lr},
             {"params": self.discriminator.parameters(), "lr": disc_lr or lr},
         ])
+        
         self.seg_criterion = nn.CrossEntropyLoss(ignore_index=self.ignore_index)
         
         self.config.update({
@@ -55,8 +60,8 @@ class DANNTrainer(BaseTrainer):
             "learning_rate": lr,
             "discriminator_learning_rate": disc_lr or lr,
             "domain_weight": domain_weight,
-            "discriminator_hidden": hidden,
-            "feature_channels": feature_channels,
+            "discriminator_hidden": hidden, # hidden channels in discriminator
+            "feature_channels": feature_channels, # discriminator input channels
             "optimizer": "Adam",
             "criterion": "CrossEntropyLoss + BCEWithLogits(domain)",
             "lambda_schedule": "2/(1+exp(-10p)) - 1",
